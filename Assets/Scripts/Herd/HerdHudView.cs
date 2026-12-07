@@ -4,7 +4,7 @@ namespace Esc.Herd
 {
     public class HerdHudView : MonoBehaviour
     {
-        private string _status = "Овцы идут в загон. Удерживайте E — пойдут за пастухом.";
+        private string _status = "Flow Field обходит препятствия. Удерживайте E — овцы пойдут за пастухом.";
 
         private void OnEnable()
         {
@@ -21,17 +21,17 @@ namespace Esc.Herd
             const int pad = 16;
             GUIStyle box = new GUIStyle(GUI.skin.box)
             {
-                fontSize = 16,
+                fontSize = 15,
                 alignment = TextAnchor.UpperLeft,
                 padding = new RectOffset(12, 12, 12, 12)
             };
             GUIStyle label = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 16
+                fontSize = 15
             };
 
-            GUI.Box(new Rect(pad, pad, 480, 150), GUIContent.none, box);
-            GUI.Label(new Rect(pad + 12, pad + 8, 456, 134), BuildHudText(), label);
+            GUI.Box(new Rect(pad, pad, 560, 185), GUIContent.none, box);
+            GUI.Label(new Rect(pad + 12, pad + 8, 536, 169), BuildHudText(), label);
         }
 
         private string BuildHudText()
@@ -43,7 +43,11 @@ namespace Esc.Herd
                 ? $"Ближайшая овца: HP {hud.NearestHealth:0}  stamina {hud.NearestStamina:0.0}  dist {hud.NearestDistance:0.0} м"
                 : "Ближайшая овца: нет живых";
 
-            return $"Живых овец: {hud.AliveCount}\n{nearest}\n{_status}";
+            string goalTarget = hud.FlowFieldTargetIsShepherd ? "Пастух (E)" : "Загон (Pen)";
+            string flowLine = $"Flow Field: цель ({hud.FlowFieldGoalCell.x}, {hud.FlowFieldGoalCell.y}) [{goalTarget}]  преград: {hud.FlowFieldBlockedCells} кл.";
+            string fsmLine = $"Состояния FSM: В загон: {hud.GoToPenCount} | За пастухом: {hud.FollowShepherdCount} | Отдых: {hud.RestCount}";
+
+            return $"Живых овец: {hud.AliveCount}\n{fsmLine}\n{flowLine}\n{nearest}\n{_status}";
         }
 
         private void HandleFlockCleared()

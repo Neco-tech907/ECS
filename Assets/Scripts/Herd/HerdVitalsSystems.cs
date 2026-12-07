@@ -6,7 +6,7 @@ using Unity.Mathematics;
 namespace Esc.Herd
 {
     [BurstCompile]
-    [UpdateBefore(typeof(MoveToTargetSystem))]
+    [UpdateBefore(typeof(HerdGoalSyncSystem))]
     public partial struct HealthSystem : ISystem
     {
         private EntityQuery _healthQuery;
@@ -52,7 +52,7 @@ namespace Esc.Herd
     }
 
     [BurstCompile]
-    [UpdateBefore(typeof(MoveToTargetSystem))]
+    [UpdateBefore(typeof(HerdGoalSyncSystem))]
     [UpdateAfter(typeof(HealthSystem))]
     public partial struct StaminaSystem : ISystem
     {

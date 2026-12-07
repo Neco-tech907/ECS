@@ -7,7 +7,7 @@ namespace Esc.Herd
 {
     [BurstCompile]
     [UpdateAfter(typeof(HerdGoalSyncSystem))]
-    [UpdateBefore(typeof(MoveToTargetSystem))]
+    [UpdateBefore(typeof(FlowFieldBuildSystem))]
     public partial struct ShepherdFollowSystem : ISystem
     {
         private EntityQuery _sheepQuery;
@@ -50,14 +50,31 @@ namespace Esc.Herd
     }
 
     [BurstCompile]
-    [UpdateAfter(typeof(MoveToTargetSystem))]
+    [UpdateAfter(typeof(SheepRestStateSystem))]
     public partial struct HerdHudGatherSystem : ISystem
     {
+        private EntityQuery _goToPenQuery;
+        private EntityQuery _followQuery;
+        private EntityQuery _restQuery;
+
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
             state.RequireForUpdate<HerdHudData>();
             state.RequireForUpdate<ShepherdInput>();
+
+            _goToPenQuery = SystemAPI.QueryBuilder()
+                .WithAll<SheepTag, SheepGoToPenState>()
+                .WithDisabled<Dead>()
+                .Build();
+            _followQuery = SystemAPI.QueryBuilder()
+                .WithAll<SheepTag, SheepFollowShepherdState>()
+                .WithDisabled<Dead>()
+                .Build();
+            _restQuery = SystemAPI.QueryBuilder()
+                .WithAll<SheepTag, SheepRestState>()
+                .WithDisabled<Dead>()
+                .Build();
         }
 
         [BurstCompile]
@@ -87,9 +104,25 @@ namespace Esc.Herd
                 }
             }
 
+            int2 goalCell = new int2(-1, -1);
+            bool targetIsShepherd = false;
+            int blockedCells = 0;
+            if (SystemAPI.TryGetSingleton<FlowFieldGrid>(out FlowFieldGrid grid))
+            {
+                goalCell = grid.LastGoalCell;
+                targetIsShepherd = grid.TargetIsShepherd;
+                blockedCells = grid.BlockedCells;
+            }
+
             SystemAPI.SetSingleton(new HerdHudData
             {
                 AliveCount = alive,
+                GoToPenCount = _goToPenQuery.CalculateEntityCount(),
+                FollowShepherdCount = _followQuery.CalculateEntityCount(),
+                RestCount = _restQuery.CalculateEntityCount(),
+                FlowFieldGoalCell = goalCell,
+                FlowFieldTargetIsShepherd = targetIsShepherd,
+                FlowFieldBlockedCells = blockedCells,
                 NearestHealth = nearestHealth,
                 NearestStamina = nearestStamina,
                 NearestDistance = hasNearest ? math.sqrt(nearestDistSq) : 0f,

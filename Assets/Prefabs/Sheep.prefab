@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 367251101292043303}
   - component: {fileID: 2663395240584487792}
   - component: {fileID: 3285705716712715050}
+  - component: {fileID: 8609928301026745703}
   m_Layer: 0
   m_Name: Sheep
   m_TagString: Untagged
@@ -161,3 +162,15 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.37, y: 0.95, z: 1.24}
   m_Center: {x: 0, y: 0.48, z: 0}
+--- !u!114 &8609928301026745703
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 209124602576209039}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3445d7e3d830ff74fbbdf534663fe310, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Esc.Herd.SheepStateMachineAuthoring
