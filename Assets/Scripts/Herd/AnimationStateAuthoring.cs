@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace Esc.Herd
 {
+    // [ШАГ 4А — БЕЙКЕР СТАРТОВОГО СОСТОЯНИЯ АНИМАЦИИ]
+    // Вешается на Sheep.prefab и задаёт начальный клип (Walk), время 0 и скорость воспроизведения 1.
     public class AnimationStateAuthoring : MonoBehaviour
     {
         public int InitialClipID = SheepAnimationClipId.Walk;

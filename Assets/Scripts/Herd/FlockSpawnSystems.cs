@@ -114,6 +114,9 @@ namespace Esc.Herd
         [BurstCompile]
         public void Execute([ChunkIndexInQuery] int chunkIndexInQuery, Entity entity)
         {
+            // Для 7-й практики (Latios Kinemation): у овец из подсцены нет LinkedEntityGroup,
+            // поэтому при удалении корня овцы вручную удаляем её дочерние Child-сущности SkinnedMeshRenderer,
+            // чтобы в Kinemation не оставалось висячих ссылок на уничтоженный скелет.
             if (!LinkedEntityGroupLookup.HasBuffer(entity) && ChildLookup.TryGetBuffer(entity, out DynamicBuffer<Child> children))
             {
                 for (int i = 0; i < children.Length; i++)

@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace Esc.Herd
 {
+    // [ШАГ 4Б — БЕЙКЕР КОМПОНЕНТА ПЕРЕХОДОВ]
+    // Вешается на Sheep.prefab и добавляет AnimationTransition в выключенном состоянии (Active = 0, NeedsStart = 0).
     public class AnimationTransitionAuthoring : MonoBehaviour
     {
         public class Baker : Baker<AnimationTransitionAuthoring>
@@ -19,6 +21,7 @@ namespace Esc.Herd
                     Active = 0,
                     NeedsStart = 0
                 });
+                // -> Теперь открываем главный файл — SheepAnimationSystems.cs: там выбор клипов по FSM и инерционное смешивание в Burst/Jobs.
             }
         }
     }
