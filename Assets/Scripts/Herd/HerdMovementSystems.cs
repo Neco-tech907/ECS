@@ -7,6 +7,9 @@ using Unity.Transforms;
 
 namespace Esc.Herd
 {
+    // Раньше овца просто брала координаты одного загона из синглтона.
+    // Теперь каждый моб сам «осматривается вокруг» в радиусе 60 метров через физический мир CollisionWorld
+    // с помощью метода OverlapSphere — и всё это считается параллельно в IJobEntity.
     [BurstCompile]
     public partial struct HerdGoalSyncSystem : ISystem
     {
@@ -24,6 +27,7 @@ namespace Esc.Herd
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            // Получаем физический мир CollisionWorld, задаём радиус поиска 60 м и запускаем джобу параллельно (ScheduleParallel).
             if (!SystemAPI.TryGetSingleton<PhysicsWorldSingleton>(out PhysicsWorldSingleton physicsWorld))
                 return;
 
@@ -40,6 +44,8 @@ namespace Esc.Herd
         }
     }
 
+    // Параллельная джоба IJobEntity: поля с [ReadOnly], 
+    // потому что потоки работают одновременно и только читают данные.
     [BurstCompile]
     public partial struct HerdGoalSyncJob : IJobEntity
     {
@@ -50,7 +56,12 @@ namespace Esc.Herd
         [BurstCompile]
         public void Execute(ref MoveTarget move, in LocalTransform transform)
         {
+            // Результаты попаданий складываются во временный список NativeList<DistanceHit>.
             NativeList<DistanceHit> hits = new NativeList<DistanceHit>(Allocator.TempJob);
+
+            // Чтобы не собирать в список пол, камни и других мобов, стоит фильтр CollisionFilter:
+            // овца лежит на слое 0 (BelongsTo), а ищет только слой 6 (CollidesWith), где стоит загон.
+            
             CollisionFilter filter = new CollisionFilter
             {
                 BelongsTo = 1u << 0,
@@ -58,8 +69,10 @@ namespace Esc.Herd
                 GroupIndex = 0
             };
 
+            // Каждый моб «осматривается вокруг» в радиусе SearchRadius (60 м) через CollisionWorld.OverlapSphere.
             if (CollisionWorld.OverlapSphere(transform.Position, SearchRadius, ref hits, filter))
             {
+                // Из всех попаданий выбирается самый близкий объект.
                 float minDist = float.PositiveInfinity;
                 Entity foundEntity = Entity.Null;
 
@@ -72,14 +85,19 @@ namespace Esc.Herd
                     }
                 }
 
+                // Координаты ближайшего объекта берутся через TransformLookup и записываются как цель движения.
                 if (foundEntity != Entity.Null && TransformLookup.TryGetComponent(foundEntity, out LocalTransform goalTransform))
                     move.Position = goalTransform.Position;
             }
 
+            // В конце список обязательно очищается через Dispose(), потому что это неуправляемая память и без этого будет утечка.
             hits.Dispose();
         }
     }
 
+    // ДВИЖЕНИЕ И ЛУЧ К ЦЕЛИ — MoveToTargetSystem / MoveToTargetJob
+    // Раньше овца просто двигалась прибавлением к LocalTransform.Position.
+    // С физикой так делать нельзя — объект начнёт телепортироваться сквозь стены и ломать столкновения.
     [BurstCompile]
     [UpdateAfter(typeof(HerdGoalSyncSystem))]
     public partial struct MoveToTargetSystem : ISystem
@@ -98,6 +116,7 @@ namespace Esc.Herd
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            // Берём CollisionWorld и запускаем джобу движения параллельно (ScheduleParallel).
             if (!SystemAPI.TryGetSingleton<PhysicsWorldSingleton>(out PhysicsWorldSingleton physicsWorld))
                 return;
 
@@ -126,12 +145,16 @@ namespace Esc.Herd
             in MoveTarget move,
             ref Stamina stamina)
         {
+            // Чтобы овца не падала на бок (как Freeze Rotation X/Z в обычном Rigidbody),
+            // каждый кадр обнуляем X и Z в PhysicsMass.InverseInertia.
+            // В ECS обычные Constraints не запекаются, поэтому фиксировать оси приходится именно так.
             physicsMass.InverseInertia = new float3(0f, physicsMass.InverseInertia.y, 0f);
 
             if (stamina.Exhausted || stamina.Current <= 0f)
             {
                 stamina.Exhausted = true;
                 stamina.Current = math.max(0f, stamina.Current);
+                // При остановке обнуляем горизонтальную скорость и Angular, но Y оставляем физическому движку для гравитации.
                 physicsVelocity.Linear = new float3(0f, physicsVelocity.Linear.y, 0f);
                 physicsVelocity.Angular = float3.zero;
                 return;
@@ -143,6 +166,7 @@ namespace Esc.Herd
             float distance = math.length(offset);
             if (distance <= 0.1f)
             {
+                // У цели тоже останавливаемся по X/Z, сохраняя вертикальную ось Y и обнуляя угловую скорость.
                 physicsVelocity.Linear = new float3(0f, physicsVelocity.Linear.y, 0f);
                 physicsVelocity.Angular = float3.zero;
                 return;
@@ -150,6 +174,8 @@ namespace Esc.Herd
 
             float3 direction = math.normalizesafe(offset);
 
+            // Дополнительно внутри этой же параллельной джобы овца пускает перед собой луч CollisionWorld.CastRay
+            // (с тем же фильтром CollisionFilter на 6-й слой загона), чтобы точнее направляться к ближайшей стенке загона.
             CollisionFilter filter = new CollisionFilter
             {
                 BelongsTo = 1u << 0,
@@ -170,6 +196,9 @@ namespace Esc.Herd
                     direction = math.normalizesafe(toHit);
             }
 
+            // Теперь овца двигается по-честному: задаём ей скорость через PhysicsVelocity.Linear.
+            // Вертикальную ось Y не трогаем — оставляем её физическому движку, чтобы работала гравитация и овца не проваливалась под землю.
+            // Угловую скорость Angular обнуляем, чтобы её не закручивало от ударов.
             physicsVelocity.Linear = new float3(direction.x * move.Speed, physicsVelocity.Linear.y, direction.z * move.Speed);
             physicsVelocity.Angular = float3.zero;
             transform.Rotation = quaternion.LookRotationSafe(direction, math.up());
