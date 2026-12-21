@@ -5,6 +5,15 @@ using Unity.Mathematics;
 
 namespace Esc.Herd
 {
+    // В шестой практике две задачи: поиск пути и State Machine. Начну с поиска пути — у меня реализован Flow Field.
+    // Почему не стандартный NavMeshAgent: это managed-класс, для тысяч Entity в DOTS он не подходит.
+    // Почему именно Flow Field, а не A*: A* хорош, когда у каждого агента своя цель.
+    // У меня всё стадо овец идёт к ОДНОЙ общей цели — либо к загону Pen, либо к пастуху (если зажата E).
+    // Поэтому выгоднее один раз посчитать поле направлений для всей сетки, а каждая овца потом просто
+    // считывает готовый вектор направления из своей клетки за O(1).
+
+    // Сначала посмотрим данные: синглтон FlowFieldGrid хранит параметры сетки (20x20 клеток по 2 м = поле 40x40 м)
+    // и запоминает последнюю целевую клетку, чтобы не пересчитывать поле зря каждый кадр.
     public struct FlowFieldGrid : IComponentData
     {
         public float2 Origin;
@@ -18,21 +27,25 @@ namespace Esc.Herd
         public int BlockedCells;
     }
 
+    // Одна клетка навигационной сетки (лежит в DynamicBuffer<FlowFieldCell> на том же синглтоне).
     [InternalBufferCapacity(0)]
     public struct FlowFieldCell : IBufferElementData
     {
-        public byte Walkable;
-        public byte NeighborMask;
-        public int Cost;
-        public float2 Direction;
+        public byte Walkable;      // 1 = клетка проходима, 0 = внутри препятствие (проверено через CheckBox).
+        public byte NeighborMask;  // Битовая маска 8 соседей, куда разрешён переход (проверено через BoxCast).
+        public int Cost;           // Накопленная стоимость пути от этой клетки до целевой клетки.
+        public float2 Direction;   // Готовый нормализованный вектор направления к цели.
     }
 
     [BurstCompile]
     public static class FlowFieldUtility
     {
+        // Цены перехода между клетками (целые числа быстрее float):
+        // шаг по прямой = 1 (~10), шаг по диагонали = sqrt(2) ≈ 1.4 (~14).
         public const int StraightCost = 10;
         public const int DiagonalCost = 14;
 
+        // Переводит мировую позицию (X, Z) в координаты клетки сетки.
         public static int2 WorldToCell(in FlowFieldGrid grid, float3 worldPos)
         {
             int x = (int)math.floor((worldPos.x - grid.Origin.x) / grid.CellSize);
@@ -67,6 +80,7 @@ namespace Esc.Herd
             return cell.x >= 0 && cell.x < grid.Width && cell.y >= 0 && cell.y < grid.Height;
         }
 
+        // 0..3 — 4 прямых соседа (цена 10), 4..7 — 4 диагональных соседа (цена 14).
         public static int2 GetDirectionOffset(int dirIndex)
         {
             switch (dirIndex)
@@ -104,6 +118,7 @@ namespace Esc.Herd
             return dirIndex < 4 ? StraightCost : DiagonalCost;
         }
 
+        // Быстрое чтение направления для овцы за O(1) — вызывается из параллельных IJobEntity состояний.
         public static float3 SampleDirection(
             in FlowFieldGrid grid,
             in NativeArray<FlowFieldCell> cells,
@@ -118,6 +133,7 @@ namespace Esc.Herd
                 return math.normalizesafe(direct);
             }
 
+            // Определяем клетку овцы; если она уже в целевой клетке — идём напрямую к точной точке цели.
             int2 cell = WorldToCell(in grid, currentPosition);
             if (cell.Equals(grid.LastGoalCell))
             {
@@ -126,12 +142,15 @@ namespace Esc.Herd
                 return math.normalizesafe(toTarget);
             }
 
+            // Основной случай: просто берём заранее посчитанный вектор Direction из своей клетки.
             FlowFieldCell cellData = cells[CellToIndex(in grid, cell)];
             if (cellData.Walkable != 0 && math.lengthsq(cellData.Direction) > 0.0001f)
             {
                 return new float3(cellData.Direction.x, 0f, cellData.Direction.y);
             }
 
+            // Запасной вариант: если физика случайно затолкнула овцу в заблокированную клетку,
+            // выводим её к ближайшему проходимому соседу с минимальной стоимостью пути.
             int bestCost = int.MaxValue;
             float2 bestCenter = float2.zero;
             bool found = false;
@@ -160,6 +179,7 @@ namespace Esc.Herd
             float3 fallback = targetPosition - currentPosition;
             fallback.y = 0f;
             return math.normalizesafe(fallback);
+            // -> Дальше переходим к FlowFieldAuthoring.cs: посмотрим, как эта сетка запекается в подсцене.
         }
     }
 }
