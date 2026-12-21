@@ -110,42 +110,4 @@ namespace Esc.Herd
             });
         }
     }
-
-    // СЦЕНАРИЙ 3 (Entity -> GameObject через managed-событие Action).
-    // Обратите внимание: здесь НЕТ [BurstCompile], потому что мы обращаемся к managed-памяти (HerdEvents.OnFlockCleared).
-    // Почему такой подход здесь оправдан:
-    // 1) Событие логически рождается именно в мире Entity (курсор волн + счётчик живых).
-    // 2) Оно случается максимум 1 раз за сессию, поэтому накладные расходы перехода unmanaged -> managed ничтожны.
-    // (Если бы событие происходило часто — каждый кадр — выгоднее было бы читать компонент из MonoBehaviour.)
-    [UpdateAfter(typeof(HerdHudGatherSystem))]
-    public partial struct FlockClearedSystem : ISystem
-    {
-        public void OnCreate(ref SystemState state)
-        {
-            state.RequireForUpdate<HerdHudData>();
-            state.RequireForUpdate<FlockCleared>();
-            state.RequireForUpdate<WaveCursor>();
-        }
-
-        public void OnUpdate(ref SystemState state)
-        {
-            RefRW<FlockCleared> flag = SystemAPI.GetSingletonRW<FlockCleared>();
-            if (flag.ValueRO.Fired)
-            {
-                state.Enabled = false;
-                return;
-            }
-
-            // Ждём, пока все волны закончатся (cursor.Finished) и не останется ни одной живой овцы (AliveCount == 0).
-            HerdHudData hud = SystemAPI.GetSingleton<HerdHudData>();
-            WaveCursor cursor = SystemAPI.GetSingleton<WaveCursor>();
-            if (!cursor.Finished || hud.AliveCount > 0)
-                return;
-
-            // Вызываем C#-событие для мира GameObject (на него подписан HerdHudView) и сразу выключаем систему.
-            HerdEvents.OnFlockCleared?.Invoke();
-            flag.ValueRW.Fired = true;
-            state.Enabled = false;
-        }
-    }
 }

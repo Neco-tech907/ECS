@@ -4,7 +4,7 @@ using Unity.Mathematics;
 namespace Esc.Herd
 {
     // КОМПОНЕНТЫ МОСТА между миром GameObject и миром Entity.
-    // Все три — неуправляемые структуры (unmanaged IComponentData), которые запекаются как синглтон на PrefabHolder.
+    // Оба — неуправляемые структуры (unmanaged IComponentData), которые запекаются как синглтон на PrefabHolder.
 
     // Сценарий 1 (GameObject -> Entity): ввод пастуха.
     // ShepherdInputController (MonoBehaviour) каждый кадр записывает сюда чистые данные,
@@ -25,11 +25,5 @@ namespace Esc.Herd
         public float NearestStamina;
         public float NearestDistance;
         public bool HasNearest;
-    }
-
-    // Сценарий 3 (Entity -> GameObject, редкое событие Action): флаг, чтобы событие «стадо рассеяно» сработало строго 1 раз.
-    public struct FlockCleared : IComponentData
-    {
-        public bool Fired;
     }
 }
