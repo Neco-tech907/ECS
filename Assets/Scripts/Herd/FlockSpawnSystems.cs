@@ -92,7 +92,9 @@ namespace Esc.Herd
 
             var job = new DeadSheepDestroyJob
             {
-                Ecb = ecb.AsParallelWriter()
+                Ecb = ecb.AsParallelWriter(),
+                ChildLookup = SystemAPI.GetBufferLookup<Child>(true),
+                LinkedEntityGroupLookup = SystemAPI.GetBufferLookup<LinkedEntityGroup>(true)
             };
             state.Dependency = job.ScheduleParallel(_deadSheepQuery, state.Dependency);
 
@@ -106,10 +108,20 @@ namespace Esc.Herd
     public partial struct DeadSheepDestroyJob : IJobEntity
     {
         public EntityCommandBuffer.ParallelWriter Ecb;
+        [ReadOnly] public BufferLookup<Child> ChildLookup;
+        [ReadOnly] public BufferLookup<LinkedEntityGroup> LinkedEntityGroupLookup;
 
         [BurstCompile]
         public void Execute([ChunkIndexInQuery] int chunkIndexInQuery, Entity entity)
         {
+            if (!LinkedEntityGroupLookup.HasBuffer(entity) && ChildLookup.TryGetBuffer(entity, out DynamicBuffer<Child> children))
+            {
+                for (int i = 0; i < children.Length; i++)
+                {
+                    Ecb.DestroyEntity(chunkIndexInQuery, children[i].Value);
+                }
+            }
+
             Ecb.DestroyEntity(chunkIndexInQuery, entity);
         }
     }

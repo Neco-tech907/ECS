@@ -825,7 +825,8 @@ PlayerSettings:
   webGLCloseOnQuit: 0
   webWasm2023: 0
   webEnableSubmoduleStrippingCompatibility: 0
-  scriptingDefineSymbols: {}
+  scriptingDefineSymbols:
+    Standalone: UNITY_BURST_EXPERIMENTAL_ATOMIC_INTRINSICS;LATIOS_TRANSFORMS_UNITY;LATIOS_ADDON_MECANIM_V2;ENTITY_STORE_V1
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend:

@@ -1,6 +1,8 @@
 {
   "dependencies": {
     "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
+    "com.latios.latiosframework": "https://github.com/Dreaming381/Latios-Framework.git",
+    "com.latios.latiosframework.addons": "https://github.com/Dreaming381/Latios-Framework-Add-Ons.git",
     "com.unity.ai.navigation": "2.0.10",
     "com.unity.cinemachine": "3.1.7",
     "com.unity.collab-proxy": "2.11.3",
