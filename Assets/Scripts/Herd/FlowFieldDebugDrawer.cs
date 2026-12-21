@@ -4,6 +4,9 @@ using UnityEngine;
 
 namespace Esc.Herd
 {
+    // [ДОПОЛНИТЕЛЬНО — ВИЗУАЛИЗАЦИЯ ПОЛЯ В SCENE VIEW]
+    // Небольшой MonoBehaviour-помощник: через OnDrawGizmos в Play Mode читает наш FlowField через EntityManager
+    // и рисует красные клетки препятствий, голубую целевую клетку и зелёные/жёлтые стрелки направлений.
     public class FlowFieldDebugDrawer : MonoBehaviour
     {
         public bool DrawInSceneView = true;

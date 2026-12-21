@@ -7,6 +7,14 @@ using Unity.Transforms;
 
 namespace Esc.Herd
 {
+    // [ШАГ 6 — ЛОГИКА СОСТОЯНИЙ И ПЕРЕХОДЫ (ФИНАЛ)]
+    // Здесь для каждого состояния сделана своя отдельная Burst-система и параллельная IJobEntity.
+    // Фишка IEnableableComponent: каждая система в своём EntityQuery автоматически получает ТОЛЬКО тех овец,
+    // у которых сейчас включён её тег состояния — никаких if/switch по всему стаду не нужно.
+    // Здесь же соединяются обе части работы: состояния движения берут направление из FlowFieldUtility.SampleDirection.
+
+    // СОСТОЯНИЕ 1: «Идти к загону» (SheepGoToPenState).
+    // Переходы: стамина кончилась -> SheepRestState; зажата E -> SheepFollowShepherdState.
     [BurstCompile]
     [UpdateAfter(typeof(FlowFieldBuildSystem))]
     public partial struct SheepGoToPenStateSystem : ISystem
@@ -19,6 +27,7 @@ namespace Esc.Herd
             state.RequireForUpdate<FlowFieldGrid>();
             state.RequireForUpdate<PhysicsWorldSingleton>();
 
+            // В выборку попадают только живые овцы с ВКЛЮЧЁННЫМ тегом SheepGoToPenState.
             _goToPenQuery = SystemAPI.QueryBuilder()
                 .WithAll<SheepGoToPenState, LocalTransform, PhysicsVelocity, PhysicsMass, MoveTarget, Stamina, SheepTag>()
                 .WithDisabled<Dead>()
@@ -35,6 +44,7 @@ namespace Esc.Herd
 
             bool shepherdFollowHeld = SystemAPI.TryGetSingleton<ShepherdInput>(out ShepherdInput input) && input.FollowHeld;
 
+            // Передаём ComponentLookup других состояний на запись (false), чтобы внутри джобы переключать их через SwitchState.
             var job = new SheepGoToPenStateJob
             {
                 FollowStateLookup = SystemAPI.GetComponentLookup<SheepFollowShepherdState>(false),
@@ -52,6 +62,7 @@ namespace Esc.Herd
     [BurstCompile]
     public partial struct SheepGoToPenStateJob : IJobEntity
     {
+        // [NativeDisableParallelForRestriction] разрешает каждому потоку включать тег состояния у СВОЕЙ entity в параллельной джобе.
         [NativeDisableParallelForRestriction] public ComponentLookup<SheepFollowShepherdState> FollowStateLookup;
         [NativeDisableParallelForRestriction] public ComponentLookup<SheepRestState> RestStateLookup;
         [ReadOnly] public CollisionWorld CollisionWorld;
@@ -72,6 +83,7 @@ namespace Esc.Herd
         {
             physicsMass.InverseInertia = new float3(0f, physicsMass.InverseInertia.y, 0f);
 
+            // Переход 1: если стамина кончилась — останавливаемся и переключаемся в SheepRestState.
             if (stamina.Exhausted || stamina.Current <= 0f)
             {
                 stamina.Exhausted = true;
@@ -82,6 +94,7 @@ namespace Esc.Herd
                 return;
             }
 
+            // Переход 2: если пастух зажал E — переключаемся в SheepFollowShepherdState.
             if (ShepherdFollowHeld)
             {
                 StateMachineUtility.SwitchState(goToPenState, FollowStateLookup.GetEnabledRefRW<SheepFollowShepherdState>(entity));
@@ -99,8 +112,10 @@ namespace Esc.Herd
                 return;
             }
 
+            // Берём направление обхода препятствий из Flow Field за O(1).
             float3 direction = FlowFieldUtility.SampleDirection(in Grid, in Cells, transform.Position, move.Position);
 
+            // Вблизи загона (6 м) дополнительно уточняем направление лучом CastRay прямо к его стенке.
             CollisionFilter penFilter = new CollisionFilter
             {
                 BelongsTo = 1u << 0,
@@ -126,6 +141,7 @@ namespace Esc.Herd
             if (math.lengthsq(direction) > 0.0001f)
                 transform.Rotation = quaternion.LookRotationSafe(direction, math.up());
 
+            // Тратим стамину на ходу; если опустилась до 0 — сразу переходим в SheepRestState.
             float left = stamina.Current - stamina.DrainPerSecond * DeltaTime;
             if (left <= 0f)
             {
@@ -141,6 +157,9 @@ namespace Esc.Herd
         }
     }
 
+    // СОСТОЯНИЕ 2: «Бежать за пастухом» (SheepFollowShepherdState, при удержании E).
+    // Скорость увеличена в 1.25 раза, в радиусе 2 м от пастуха овца останавливается.
+    // Переходы: стамина кончилась -> SheepRestState; отпустили E -> SheepGoToPenState.
     [BurstCompile]
     [UpdateAfter(typeof(SheepGoToPenStateSystem))]
     public partial struct SheepFollowShepherdStateSystem : ISystem
@@ -204,6 +223,7 @@ namespace Esc.Herd
         {
             physicsMass.InverseInertia = new float3(0f, physicsMass.InverseInertia.y, 0f);
 
+            // Переход 1: выдохлась -> SheepRestState.
             if (stamina.Exhausted || stamina.Current <= 0f)
             {
                 stamina.Exhausted = true;
@@ -214,6 +234,7 @@ namespace Esc.Herd
                 return;
             }
 
+            // Переход 2: пастух отпустил E -> возвращаемся в SheepGoToPenState.
             if (!ShepherdFollowHeld)
             {
                 StateMachineUtility.SwitchState(followState, GoToPenStateLookup.GetEnabledRefRW<SheepGoToPenState>(entity));
@@ -223,6 +244,7 @@ namespace Esc.Herd
             float3 offset = ShepherdPosition - transform.Position;
             offset.y = 0f;
 
+            // Если добежали ближе 2 м к пастуху — стоим и смотрим на него.
             float distance = math.length(offset);
             if (distance <= 2.0f)
             {
@@ -233,6 +255,7 @@ namespace Esc.Herd
                 return;
             }
 
+            // Идём к пастуху по Flow Field (поле уже пересчитано относительно клетки пастуха) со скоростью x1.25.
             float3 direction = FlowFieldUtility.SampleDirection(in Grid, in Cells, transform.Position, ShepherdPosition);
             float followSpeed = move.Speed * 1.25f;
 
@@ -256,6 +279,9 @@ namespace Esc.Herd
         }
     }
 
+    // СОСТОЯНИЕ 3: «Отдых» (SheepRestState).
+    // Овца стоит на месте (горизонтальная скорость 0), пока StaminaSystem не восстановит стамину минимум до 50%.
+    // Переход: стамина >= 50% -> SheepFollowShepherdState (если зажата E) или SheepGoToPenState.
     [BurstCompile]
     [UpdateAfter(typeof(SheepFollowShepherdStateSystem))]
     public partial struct SheepRestStateSystem : ISystem
@@ -305,6 +331,7 @@ namespace Esc.Herd
             physicsVelocity.Linear = new float3(0f, physicsVelocity.Linear.y, 0f);
             physicsVelocity.Angular = float3.zero;
 
+            // Как только овца отдохнула (стамина >= 50% и флаг Exhausted снят) — возвращаемся в нужное рабочее состояние.
             if (!stamina.Exhausted && stamina.Current >= stamina.Max * 0.5f)
             {
                 if (ShepherdFollowHeld)
@@ -316,6 +343,8 @@ namespace Esc.Herd
                     StateMachineUtility.SwitchState(restState, GoToPenStateLookup.GetEnabledRefRW<SheepGoToPenState>(entity));
                 }
             }
+            // -> Итог: в Play Mode в HUD (HerdHudView) в реальном времени видно число овец в каждом из 3 состояний
+            // и текущую цель Flow Field, а в Scene View (Gizmos) — стрелки поля и обход препятствий.
         }
     }
 }

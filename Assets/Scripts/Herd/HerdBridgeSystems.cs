@@ -5,6 +5,10 @@ using Unity.Transforms;
 
 namespace Esc.Herd
 {
+    // СЦЕНАРИЙ 1 (сторона Entity): реакция овец на ввод пастуха (удержание клавиши E).
+    // Стоит между HerdGoalSyncSystem и FlowFieldBuildSystem:
+    // сначала овцы находят загон, но если зажата E — цель перезаписывается на позицию пастуха.
+    // Система полностью на [BurstCompile] и ScheduleParallel, потому что читает только unmanaged-синглтон ShepherdInput.
     [BurstCompile]
     [UpdateAfter(typeof(HerdGoalSyncSystem))]
     [UpdateBefore(typeof(FlowFieldBuildSystem))]
@@ -15,6 +19,7 @@ namespace Esc.Herd
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
+            // Система не запускается, пока в мире нет синглтона ShepherdInput (пока грузится подсцена).
             state.RequireForUpdate<ShepherdInput>();
             _sheepQuery = SystemAPI.QueryBuilder()
                 .WithAll<MoveTarget, SheepTag>()
@@ -25,10 +30,12 @@ namespace Esc.Herd
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            // Читаем синглтон, который записал ShepherdInputController из мира GameObject.
             ShepherdInput input = SystemAPI.GetSingleton<ShepherdInput>();
             if (!input.FollowHeld)
                 return;
 
+            // Если E зажата — параллельно меняем цель всех живых овец на позицию пастуха.
             var job = new ShepherdFollowJob
             {
                 ShepherdPosition = input.Position
@@ -49,6 +56,10 @@ namespace Esc.Herd
         }
     }
 
+    // СЦЕНАРИЙ 2 (сторона Entity): сбор статистики для HUD в Burst-системе.
+    // Почему считаем здесь, а не в MonoBehaviour.Update: обходить тысячи овец и искать ближайшую
+    // в managed-коде на главном потоке медленно. Поэтому все вычисления делаем в ECS под [BurstCompile],
+    // а в GameObject отдаём уже готовый сжатый результат через синглтон HerdHudData.
     [BurstCompile]
     [UpdateAfter(typeof(SheepRestStateSystem))]
     public partial struct HerdHudGatherSystem : ISystem
@@ -88,6 +99,7 @@ namespace Esc.Herd
             float nearestStamina = 0f;
             bool hasNearest = false;
 
+            // Считаем живых овец и ищем ближайшую к пастуху по квадрату расстояния (distancesq быстрее, без лишнего корня).
             foreach (var (health, stamina, transform) in SystemAPI
                          .Query<RefRO<Health>, RefRO<Stamina>, RefRO<LocalTransform>>()
                          .WithAll<SheepTag>()
@@ -114,6 +126,7 @@ namespace Esc.Herd
                 blockedCells = grid.BlockedCells;
             }
 
+            // Записываем готовые данные в синглтон HerdHudData — HerdHudView просто прочитает их в OnGUI.
             SystemAPI.SetSingleton(new HerdHudData
             {
                 AliveCount = alive,
@@ -128,36 +141,6 @@ namespace Esc.Herd
                 NearestDistance = hasNearest ? math.sqrt(nearestDistSq) : 0f,
                 HasNearest = hasNearest
             });
-        }
-    }
-
-    [UpdateAfter(typeof(HerdHudGatherSystem))]
-    public partial struct FlockClearedSystem : ISystem
-    {
-        public void OnCreate(ref SystemState state)
-        {
-            state.RequireForUpdate<HerdHudData>();
-            state.RequireForUpdate<FlockCleared>();
-            state.RequireForUpdate<WaveCursor>();
-        }
-
-        public void OnUpdate(ref SystemState state)
-        {
-            RefRW<FlockCleared> flag = SystemAPI.GetSingletonRW<FlockCleared>();
-            if (flag.ValueRO.Fired)
-            {
-                state.Enabled = false;
-                return;
-            }
-
-            HerdHudData hud = SystemAPI.GetSingleton<HerdHudData>();
-            WaveCursor cursor = SystemAPI.GetSingleton<WaveCursor>();
-            if (!cursor.Finished || hud.AliveCount > 0)
-                return;
-
-            HerdEvents.OnFlockCleared?.Invoke();
-            flag.ValueRW.Fired = true;
-            state.Enabled = false;
         }
     }
 }
