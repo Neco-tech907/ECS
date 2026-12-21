@@ -67,5 +67,13 @@
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "ECS.slnx"
+    "dotnet.defaultSolution": "ECS.slnx",
+    "editor.tokenColorCustomizations": {
+        "comments": "#2e2e2e"
+    },
+    "editor.semanticTokenColorCustomizations": {
+        "rules": {
+            "comment": "#2e2e2e"
+        }
+    }
 }
