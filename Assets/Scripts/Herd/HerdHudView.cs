@@ -2,10 +2,15 @@ using UnityEngine;
 
 namespace Esc.Herd
 {
+    // СЦЕНАРИИ 2 и 3 на стороне GameObject (UI).
+    // Висит на обычном объекте HerdHud в SampleScene (не в подсцене).
+    // Сценарий 2: читает уже готовые посчитанные числа из синглтона HerdHudData (никаких циклов по овцам в MonoBehaviour).
+    // Сценарий 3: подписывается на редкое C#-событие HerdEvents.OnFlockCleared из ECS.
     public class HerdHudView : MonoBehaviour
     {
         private string _status = "Овцы идут в загон. Удерживайте E — пойдут за пастухом.";
 
+        // Подписываемся на редкое событие из ECS при включении объекта (и обязательно отписываемся в OnDisable).
         private void OnEnable()
         {
             HerdEvents.OnFlockCleared += HandleFlockCleared;
@@ -36,6 +41,8 @@ namespace Esc.Herd
 
         private string BuildHudText()
         {
+            // Сценарий 2: HUD просто забирает готовый синглтон HerdHudData через EntityManager (TryGetSingleton).
+            // Тяжёлый поиск ближайшей среди всех овец уже выполнила Burst-система HerdHudGatherSystem.
             if (!EntityWorldAccess.TryGetSingleton(out HerdHudData hud))
                 return "HUD: мир Entity ещё не готов.\n" + _status;
 
@@ -46,6 +53,7 @@ namespace Esc.Herd
             return $"Живых овец: {hud.AliveCount}\n{nearest}\n{_status}";
         }
 
+        // Сценарий 3: вызывается один раз, когда FlockClearedSystem в ECS обнаружит, что волны кончились и живых овец 0.
         private void HandleFlockCleared()
         {
             _status = "Событие из ECS: стадо рассеяно (волны закончились, живых овец 0).";
